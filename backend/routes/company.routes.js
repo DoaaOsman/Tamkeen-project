@@ -1,0 +1,10 @@
+const express = require("express");
+const router = express.Router();
+const { requireAuth, requireRole } = require("../middleware/auth.middleware");
+const { myOpportunities } = require("../controllers/opportunity.controller");
+const { getProfile, updateProfile } = require("../controllers/company.controller");
+router.use(requireAuth, requireRole("company"));
+router.get("/profile", getProfile);
+router.put("/profile", updateProfile);
+router.get("/opportunities", myOpportunities);
+module.exports = router;
