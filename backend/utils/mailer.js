@@ -18,6 +18,18 @@ async function sendViaBrevo(to, name, subject, html, text) {
   if (!res.ok) throw new Error(`Brevo ${res.status}: ${await res.text()}`);
 }
 
+// إرسال عبر Resend (HTTPS). بدون دومين مؤكد يرسل فقط لبريد صاحب الحساب
+async function sendViaResend(to, name, subject, html, text) {
+  const { RESEND_API_KEY, RESEND_FROM } = process.env;
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify({ from: RESEND_FROM || "Tamkeen <onboarding@resend.dev>", to: [to], subject, html, text }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`Resend ${res.status}: ${await res.text()}`);
+}
+
 // إرسال عبر Mailjet (HTTPS)
 async function sendViaMailjet(to, name, subject, html, text) {
   const { MAILJET_API_KEY, MAILJET_SECRET_KEY, MAIL_FROM, SMTP_USER } = process.env;
@@ -46,6 +58,10 @@ async function sendPasswordResetEmail(to, name, resetUrl) {
       <p style="color:#666;font-size:13px">إذا لم تطلب ذلك فتجاهل هذه الرسالة.</p></div>`;
   const text = `رابط استعادة كلمة المرور (صالح ساعة): ${resetUrl}`;
 
+  if (process.env.RESEND_API_KEY) {
+    await sendViaResend(to, name, subject, html, text);
+    return true;
+  }
   if (process.env.MAILJET_API_KEY && process.env.MAILJET_SECRET_KEY) {
     await sendViaMailjet(to, name, subject, html, text);
     return true;
