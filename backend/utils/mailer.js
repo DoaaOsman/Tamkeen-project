@@ -18,6 +18,43 @@ async function sendViaBrevo(to, name, subject, html, text) {
   if (!res.ok) throw new Error(`Brevo ${res.status}: ${await res.text()}`);
 }
 
+// إرسال عبر Gmail API (HTTPS). يرسل لأي مستخدم من بريد المنصة نفسه
+function buildMime({ from, to, subject, html }) {
+  const b64 = (str) => Buffer.from(str, "utf-8").toString("base64");
+  return [
+    `From: ${from}`, `To: ${to}`,
+    `Subject: =?UTF-8?B?${b64(subject)}?=`,
+    "MIME-Version: 1.0",
+    'Content-Type: text/html; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64", "",
+    b64(html).replace(/(.{76})/g, "$1\r\n"),
+  ].join("\r\n");
+}
+
+async function sendViaGmail(to, name, subject, html) {
+  const { GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN, MAIL_FROM } = process.env;
+  const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: GMAIL_CLIENT_ID, client_secret: GMAIL_CLIENT_SECRET,
+      refresh_token: GMAIL_REFRESH_TOKEN, grant_type: "refresh_token",
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!tokenRes.ok) throw new Error(`Gmail token ${tokenRes.status}: ${await tokenRes.text()}`);
+  const { access_token } = await tokenRes.json();
+  const raw = Buffer.from(buildMime({ from: MAIL_FROM, to, subject, html }))
+    .toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${access_token}`, "content-type": "application/json" },
+    body: JSON.stringify({ raw }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`Gmail send ${res.status}: ${await res.text()}`);
+}
+
 // إرسال عبر Resend (HTTPS). بدون دومين مؤكد يرسل فقط لبريد صاحب الحساب
 async function sendViaResend(to, name, subject, html, text) {
   const { RESEND_API_KEY, RESEND_FROM } = process.env;
@@ -58,6 +95,10 @@ async function sendPasswordResetEmail(to, name, resetUrl) {
       <p style="color:#666;font-size:13px">إذا لم تطلب ذلك فتجاهل هذه الرسالة.</p></div>`;
   const text = `رابط استعادة كلمة المرور (صالح ساعة): ${resetUrl}`;
 
+  if (process.env.GMAIL_REFRESH_TOKEN && process.env.GMAIL_CLIENT_ID && process.env.GMAIL_CLIENT_SECRET) {
+    await sendViaGmail(to, name, subject, html);
+    return true;
+  }
   if (process.env.RESEND_API_KEY) {
     await sendViaResend(to, name, subject, html, text);
     return true;
@@ -83,4 +124,4 @@ async function sendPasswordResetEmail(to, name, resetUrl) {
   await transporter.sendMail({ from: MAIL_FROM || SMTP_USER, to, subject, html, text });
   return true;
 }
-module.exports = { sendPasswordResetEmail };
+module.exports = { sendPasswordResetEmail, buildMime };
